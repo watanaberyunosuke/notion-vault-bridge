@@ -38,7 +38,8 @@ def run_pending(store, dry_run=False, config=None):
         notion_type = DatabaseNotion if values.get("INCLUDE_DATABASES") == "true" else Notion
         bridge = CloudBridge(dbx, notion_type(values["NOTION_TOKEN"]), store,
             values["NOTION_PARENT_ID"], state, enabled=enabled, budget=80,
-            reference_only=values.get("NOTION_REFERENCE_ONLY") == "true")
+            reference_only=values.get("NOTION_REFERENCE_ONLY") == "true",
+            trash_deleted=values.get("NOTION_TRASH_DELETED") == "true")
         events = bridge.run()
         state["last_events"] = events
         if bridge.complete and enabled:
@@ -129,6 +130,7 @@ def perform_action(config, action, data):
                 result = store.status()
                 result["missing"] = missing
                 result["sync_enabled"] = config.get("SYNC_ENABLED") == "true"
+                result["notion_trash_deleted"] = config.get("NOTION_TRASH_DELETED") == "true"
             elif action == "verification":
                 token = data.get("token")
                 if token is not None and (not isinstance(token, str) or len(token) > 1000):

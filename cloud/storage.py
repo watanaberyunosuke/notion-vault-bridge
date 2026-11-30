@@ -176,6 +176,38 @@ class Dropbox:
                 raise
         return "Notion attachments/" + filename
 
+    def trash_metadata(self, entry, destination):
+        prefix = self.root + "/.trash/"
+        if (not self.in_scope(entry["path_display"]) or not destination.startswith(prefix)
+                or str(PurePosixPath(destination)) != destination
+                or any(part.startswith(".") for part in PurePosixPath(destination[len(prefix):]).parts)):
+            raise BridgeError("Invalid vault trash destination")
+        current = self.request("files/get_metadata", {"path": entry["id"]})
+        if current.get(".tag") != "file" or current.get("id") != entry["id"]:
+            raise BridgeError("Trash operation requires the mapped file identity")
+        return current
+
+    def confirm_trash(self, entry, destination):
+        current = self.trash_metadata(entry, destination)
+        return current.get("path_display", "").lower() == destination.lower()
+
+    def trash_note(self, entry, destination):
+        current = self.trash_metadata(entry, destination)
+        if current.get("path_display", "").lower() == destination.lower():
+            return current
+        if (current.get("path_display", "").lower() != entry["path_display"].lower()
+                or current.get("rev") != entry["rev"]):
+            raise BridgeError("Note changed or moved before trashing; retained for review")
+        self.ensure_parent(destination)
+        # File identity prevents a replacement at the old path being moved instead.
+        moved = self.request("files/move_v2", {
+            "from_path": entry["id"], "to_path": destination, "autorename": False,
+        })["metadata"]
+        if (moved.get("id") != entry["id"]
+                or moved.get("path_display", "").lower() != destination.lower()):
+            raise BridgeError("Could not confirm the mapped note reached vault trash")
+        return moved
+
 
 def empty_state():
     return {"notes": {}, "creates": {}, "imports": {}, "issues": {}}
@@ -240,6 +272,7 @@ class PostgresStore:
                                 "FROM vault_bridge.state WHERE key=%s", (self.key,)).fetchone()
         payload, generation, processed, last_run, error = row
         return {"mapped_notes": len(payload.get("notes", {})), "issues": payload.get("issues", {}),
+                "trashed_notes": sum(row.get("status") == "complete" for row in payload.get("trash", {}).values()),
                 "pending": generation > processed, "last_run": last_run.isoformat() if last_run else None,
                 "last_error": error}
 

@@ -68,12 +68,14 @@ class Links:
 
 
 class CloudBridge:
-    def __init__(self, dropbox, notion, store, parent, state, enabled=False, budget=180, reference_only=False):
+    def __init__(self, dropbox, notion, store, parent, state, enabled=False, budget=180, reference_only=False,
+                 trash_deleted=False):
         self.dropbox, self.notion, self.store = dropbox, notion, store
         self.parent, self.state, self.enabled = page_id(parent), state, enabled
         for key in ("notes", "creates", "imports", "issues", "children", "assets"):
             self.state.setdefault(key, {})
         self.reference_only = reference_only
+        self.trash_deleted = trash_deleted
         self.deadline = time.monotonic() + budget
         self.events = []
         self.complete = True
@@ -228,6 +230,8 @@ class CloudBridge:
                 self.state["progress"] = sorted(progress)
 
         files = self.dropbox.list_notes()
+        if self.trash_deleted:
+            self.recover_trash({entry["id"] for entry in files})
         notes, ids = {}, {}
         for entry in files:
             self.check_time()
@@ -295,8 +299,22 @@ class CloudBridge:
             try:
                 self.check_time()
                 if note["page_id"] not in self.scope(children):
+                    if self.trash_deleted and self.trash_if_deleted(fid, note):
+                        finished("note:" + fid)
+                        continue
                     raise BridgeError("Notion page moved, deleted or became inaccessible; Dropbox note retained")
-                self.sync_note(fid, note, nested=note["page_id"] not in children)
+                try:
+                    self.sync_note(fid, note, nested=note["page_id"] not in children)
+                    pending = self.state.get("trash", {}).get(fid, {})
+                    if self.enabled and pending.get("status") == "pending":
+                        pending["status"] = "cancelled"
+                        self.checkpoint()
+                except BridgeError:
+                    if (self.complete and self.trash_deleted
+                            and self.trash_if_deleted(fid, note)):
+                        finished("note:" + fid)
+                        continue
+                    raise
             except BridgeError as exc:
                 self.event("review", fid, str(exc))
                 self.checkpoint()
@@ -337,6 +355,62 @@ class CloudBridge:
             self.state.pop("progress", None)
         self.checkpoint()
         return self.events
+
+    def finish_trash(self, fid, record):
+        record["status"] = "complete"
+        self.state["notes"].pop(fid, None)
+        self.state["creates"].pop(fid, None)
+        self.state["imports"].pop(record["page_id"], None)
+        self.state["children"].pop(record["page_id"], None)
+        self.event("trash-dropbox", fid, "Confirmed Notion deletion; note retained in vault .trash")
+        self.checkpoint()
+
+    def recover_trash(self, present):
+        for fid, record in self.state.get("trash", {}).items():
+            if record["status"] != "pending" or fid in present:
+                continue
+            self.check_time()
+            try:
+                if self.dropbox.confirm_trash(record["entry"], record["destination"]):
+                    if self.enabled:
+                        self.finish_trash(fid, record)
+                else:
+                    self.event("review", fid, "Pending trash move needs review; file was not found at its trash destination")
+            except BridgeError:
+                self.event("review", fid, "Could not confirm pending trash move; mapping retained")
+
+    def trash_if_deleted(self, fid, note):
+        if fid not in self.state["notes"]:
+            return False
+        self.check_time()
+        try:
+            deleted = self.notion.is_trashed(note["page_id"])
+        except BridgeError:
+            return False
+        if not deleted:
+            pending = self.state.get("trash", {}).get(fid, {})
+            if self.enabled and pending.get("status") == "pending":
+                pending["status"] = "cancelled"
+                self.checkpoint()
+            return False
+        self.event("trash-dropbox", fid, "Confirmed Notion deletion; note will move to vault .trash")
+        if not self.enabled:
+            return True
+        journal = self.state.setdefault("trash", {})
+        record = journal.get(fid)
+        if record is None or record["status"] != "pending":
+            relative = note["entry"]["path_display"][len(self.dropbox.root) + 1:]
+            destination = f"{self.dropbox.root}/.trash/{note['page_id']}/{digest(fid)[:12]}/{relative}"
+            record = {"status": "pending", "page_id": note["page_id"],
+                      "entry": note["entry"], "destination": destination}
+            self.store.archive("notion-deletion", {"file_id": fid, "raw": note["raw"],
+                                                  "mapping": self.state["notes"][fid], **record})
+            journal[fid] = record
+            self.checkpoint()
+        self.store.assert_owner()
+        self.dropbox.trash_note(record["entry"], record["destination"])
+        self.finish_trash(fid, record)
+        return True
 
     def sync_note(self, fid, note, *, nested=False):
         pid = note["page_id"]

@@ -129,9 +129,17 @@ class Notion:
     def get_reference(self, pid):
         return self._get(pid, reference=True)
 
+    def is_trashed(self, pid):
+        meta = self.request("GET", f"pages/{page_id(pid)}")
+        if meta.get("object") != "page" or page_id(meta.get("id", "")) != page_id(pid):
+            raise BridgeError("Could not confirm Notion page identity")
+        return meta.get("in_trash") is True or meta.get("archived") is True
+
     def _get(self, pid, *, reference):
         from html import escape
         meta = self.request("GET", f"pages/{pid}")
+        if meta.get("in_trash") is True or meta.get("archived") is True:
+            raise BridgeError("Notion page is trashed; content sync stopped")
         response = self.request("GET", f"pages/{pid}/markdown?markdown_version=v2")
         body = response["markdown"]
         incomplete = bool(response.get("truncated") or response.get("unknown_block_ids") or response.get("warnings"))
