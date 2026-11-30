@@ -114,7 +114,7 @@ With all credentials configured, run one applied sync and verify:
 
 Canvas, Bases, hidden configuration and trash remain outside the sync. Mixed-format and nested pages import as Notion reference notes. The bridge downloads supported attachments and keeps live database links. Edit reference pages in Notion. Heading and path wiki links are reported for review. Plain `[[Note]]` and `[[Note|label]]` links are converted using mapped page IDs, while the local note's original syntax is retained on uploads. Incoming Notion links may use the equivalent alias form rather than the original exact spelling.
 
-Remote title changes are tracked without renaming local filenames. Local filename changes update Notion titles using the stable Dropbox file ID. Neither deletion direction deletes the other copy automatically.
+Remote title changes are tracked without renaming local filenames. Local filename changes update Notion titles using the stable Dropbox file ID. By default, neither deletion direction deletes the other copy automatically. See the optional Notion deletion policy below.
 
 ## Operations and recovery
 
@@ -158,3 +158,17 @@ The daily cron and authenticated webhooks reconcile both pairs, with independent
 Protected status returns `{"syncs":{"knowledge":{...},"blog":{...}}}`. Use `GET /api/sync?sync=blog` or include `"sync":"blog"` in a POST body to select one pair. The local helper supports `python -m cloud.configure status --sync blog` (also `preview` and `sync`). Existing single-pair deployments retain their response format when `SYNC_PAIRS` is absent. Webhook verification defaults to the first pair; keep that pair first to preserve an existing verification candidate.
 
 Before consolidating, stop the old project's scheduled worker, retain its database state and preview both pairs in the destination project. Confirm their mapped-note counts before enabling writes. Git deployments should track the intended production branch, such as `main`.
+
+## Recoverable Notion deletions
+
+Set `NOTION_TRASH_DELETED` to `"true"` in each desired `SYNC_PAIRS` entry (or as an environment variable for a single-pair deployment). It defaults to `false`.
+
+Only a mapped page whose metadata explicitly reports `in_trash: true` or `archived: true` qualifies. A missing page, HTTP 404, permission error or move outside the selected parent does not qualify and leaves the note flagged for review. The bridge does not infer deletion from a page disappearing from a child-page or database query.
+
+The matching Markdown file moves to `<vault>/.trash/<Notion page ID>/<file identity hash>/<original relative path>`. Its latest contents are retained. Folders, other notes and attachments are not moved. Dropbox carries this move to Obsidian. Hidden trash is excluded from future imports and uploads.
+
+A private database history entry records the note contents and original mapping before the move. A pending move journal recovers a lost acknowledgement using the Dropbox file ID and exact trash destination. A changed revision, source move or existing destination stops the move for review. No permanent-delete API is used.
+
+Preview the policy with `python -m cloud.configure preview --sync <pair>`; proposed moves appear as `trash-dropbox` events without file writes. The protected status includes `notion_trash_deleted` and `trashed_notes`. Set the flag to `false` and redeploy to stop future moves. This does not restore earlier moves.
+
+To recover a note, use its recorded trash location. Restoring a Notion page makes it eligible for a fresh normal import; its old trash copy remains available. Deleting an Obsidian note never deletes its Notion page.

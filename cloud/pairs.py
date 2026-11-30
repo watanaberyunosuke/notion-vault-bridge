@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from bridge import BridgeError, page_id
 
 
-PAIR_KEYS = {"NOTION_PARENT_ID", "DROPBOX_VAULT_PATH", "INCLUDE_DATABASES", "NOTION_REFERENCE_ONLY"}
+PAIR_KEYS = {"NOTION_PARENT_ID", "DROPBOX_VAULT_PATH", "INCLUDE_DATABASES", "NOTION_REFERENCE_ONLY", "NOTION_TRASH_DELETED"}
 
 
 def sync_pairs(env=None):
@@ -42,7 +42,7 @@ def sync_pairs(env=None):
                 raise ValueError()
             roots.append(folded)
             config = {**values, **{key: pair[key] for key in PAIR_KEYS if key in pair}}
-            for flag in ("INCLUDE_DATABASES", "NOTION_REFERENCE_ONLY"):
+            for flag in ("INCLUDE_DATABASES", "NOTION_REFERENCE_ONLY", "NOTION_TRASH_DELETED"):
                 flag_value = pair.get(flag, "false")
                 if flag_value not in ("true", "false"):
                     raise ValueError()
