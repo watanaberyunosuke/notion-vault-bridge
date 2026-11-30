@@ -142,4 +142,19 @@ Remote title changes are tracked without renaming local filenames. Local filenam
 
 Set `INCLUDE_DATABASES=true` to discover entries in databases linked directly from the chosen parent page. Each database becomes a vault folder. Database entries import as reference notes. Set `NOTION_REFERENCE_ONLY=true` to keep the whole sync pair sourced from Notion. Unmapped local notes are retained, and edits to imported reference notes are preserved as conflicts. Database properties and relations remain available through the source links.
 
-For another independent pair, deploy the same code to another Vercel project with its own `NOTION_PARENT_ID`, `DROPBOX_VAULT_PATH`, administrator secret and production origin. The Postgres state key includes the parent ID and vault path, so pairs can share the database. Each project has its own daily cron. Register webhooks for each project when event-triggered updates are required.
+## Multiple sync pairs in one project
+
+Set Production `SYNC_PAIRS` to a JSON array of up to two pairs. Credentials, database and webhook signing keys are shared. Keep the existing parent ID spelling and Dropbox path to reuse its saved mappings. Vault folders must not overlap.
+
+```json
+[
+  {"id":"knowledge","NOTION_PARENT_ID":"12345678-1234-4234-8234-123456789abc","DROPBOX_VAULT_PATH":"/obsidian/knowledge"},
+  {"id":"blog","NOTION_PARENT_ID":"87654321-4321-4321-8321-cba987654321","DROPBOX_VAULT_PATH":"/obsidian/blog","INCLUDE_DATABASES":"true","NOTION_REFERENCE_ONLY":"true"}
+]
+```
+
+The daily cron and authenticated webhooks reconcile both pairs, with independent leases and checkpoints. Each pair retains its 80-second budget, within the function's 300-second limit. One pair's error is reported without preventing the other from running. Flags omitted from a pair default to `false`. `SYNC_ENABLED=false` pauses writes for both pairs.
+
+Protected status returns `{"syncs":{"knowledge":{...},"blog":{...}}}`. Use `GET /api/sync?sync=blog` or include `"sync":"blog"` in a POST body to select one pair. The local helper supports `python -m cloud.configure status --sync blog` (also `preview` and `sync`). Existing single-pair deployments retain their response format when `SYNC_PAIRS` is absent. Webhook verification defaults to the first pair; keep that pair first to preserve an existing verification candidate.
+
+Before consolidating, stop the old project's scheduled worker, retain its database state and preview both pairs in the destination project. Confirm their mapped-note counts before enabling writes. Git deployments should track the intended production branch, such as `main`.

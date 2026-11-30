@@ -16,7 +16,7 @@ from bridge import page_id
 ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = ROOT / ".env.local"
 VERCEL = "vercel"
-ALLOWED = {"NOTION_PARENT_ID", "DROPBOX_VAULT_PATH", "DROPBOX_NAMESPACE_ID", "SYNC_ENABLED",
+ALLOWED = {"SYNC_PAIRS", "NOTION_PARENT_ID", "DROPBOX_VAULT_PATH", "DROPBOX_NAMESPACE_ID", "SYNC_ENABLED",
            "DATABASE_URL", "DATABASE_URL_UNPOOLED", "INCLUDE_DATABASES", "NOTION_REFERENCE_ONLY", "NOTION_TOKEN", "DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN",
            "DROPBOX_ACCOUNT_ID", "CRON_SECRET", "NOTION_SETUP_KEY", "NOTION_VERIFICATION_TOKEN", "BRIDGE_ORIGIN"}
 
@@ -44,6 +44,7 @@ def save(values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["credentials", "dropbox", "push", "init-db", "status", "preview", "sync", "enable", "verification"])
+    parser.add_argument("--sync", help="Named sync pair for status, preview or sync")
     args = parser.parse_args()
     values = load()
     values.setdefault("SYNC_ENABLED", "false")
@@ -109,6 +110,8 @@ def main():
     else:
         action = {"status": "status", "preview": "preview", "sync": "run", "verification": "verification"}[args.action]
         data = {"action": action}
+        if args.sync:
+            data["sync"] = args.sync
         if args.action == "sync":
             data["force"] = True
         request = Request(values["BRIDGE_ORIGIN"] + "/api/sync", data=json.dumps(data).encode(),

@@ -252,10 +252,11 @@ class PostgresStore:
 
 
 @contextlib.contextmanager
-def store_from_env():
-    key = os.environ["NOTION_PARENT_ID"] + ":" + os.environ["DROPBOX_VAULT_PATH"].lower()
+def store_from_env(values=None):
+    config = os.environ if values is None else values
+    key = config["NOTION_PARENT_ID"] + ":" + config["DROPBOX_VAULT_PATH"].lower()
     # Session startup options need a direct connection on Neon.
-    dsn = os.environ.get("DATABASE_URL_UNPOOLED") or os.environ["DATABASE_URL"]
+    dsn = config.get("DATABASE_URL_UNPOOLED") or config["DATABASE_URL"]
     store = PostgresStore(dsn, key)
     try:
         yield store
