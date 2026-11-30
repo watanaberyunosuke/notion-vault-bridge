@@ -28,6 +28,7 @@ class PairTests(unittest.TestCase):
     def test_invalid_configuration_fails_before_opening_any_vault(self):
         valid = {"id": "knowledge", "NOTION_PARENT_ID": PARENT, "DROPBOX_VAULT_PATH": "/obsidian/knowledge"}
         for raw in ("secret-invalid-json", "{}", "[]", json.dumps([valid, valid]),
+                    json.dumps([{**valid, "NOTION_PARENT_ID": None}]),
                     json.dumps([{**valid, "NOTION_TOKEN": "unapproved-override"}]),
                     json.dumps([{**valid, "NOTION_REFERENCE_ONLY": True}]),
                     json.dumps([valid, {**valid, "id": "nested", "DROPBOX_VAULT_PATH": "/obsidian/Knowledge/child"}]),

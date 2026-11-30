@@ -28,6 +28,8 @@ def sync_pairs(env=None):
             if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name) or name in result:
                 raise ValueError()
             parent = pair["NOTION_PARENT_ID"]
+            if not isinstance(parent, str):
+                raise ValueError()
             # Preserve the existing state key spelling while validating the ID.
             page_id(parent)
             root = pair["DROPBOX_VAULT_PATH"]
