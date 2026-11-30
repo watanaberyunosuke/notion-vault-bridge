@@ -68,11 +68,12 @@ class Links:
 
 
 class CloudBridge:
-    def __init__(self, dropbox, notion, store, parent, state, enabled=False, budget=180):
+    def __init__(self, dropbox, notion, store, parent, state, enabled=False, budget=180, reference_only=False):
         self.dropbox, self.notion, self.store = dropbox, notion, store
         self.parent, self.state, self.enabled = page_id(parent), state, enabled
         for key in ("notes", "creates", "imports", "issues", "children", "assets"):
             self.state.setdefault(key, {})
+        self.reference_only = reference_only
         self.deadline = time.monotonic() + budget
         self.events = []
         self.complete = True
@@ -169,6 +170,8 @@ class CloudBridge:
         remote["owner"] = owner
 
     def page_folder(self, remote):
+        if remote.get("database_folder"):
+            return PurePosixPath(self.dropbox.root) / remote["database_folder"]
         owner = remote.get("owner")
         if not owner:
             return PurePosixPath(self.dropbox.root)
@@ -183,7 +186,7 @@ class CloudBridge:
             return
         current = note["entry"]["path_display"]
         destination = current
-        if remote.get("owner") or (row and row.get("parent_page_id")):
+        if remote.get("database_folder") or remote.get("owner") or (row and row.get("parent_page_id")):
             destination = str(self.page_folder(remote) / PurePosixPath(current).name)
         if row is None and note["body"] != self.reference_body(remote, current):
             self.conflict(fid, note["raw"], remote, "Reference has no matching baseline; local content preserved")
@@ -250,6 +253,9 @@ class CloudBridge:
         # Allocate pages first so wiki links between new notes can use stable Notion IDs.
         for fid, note in notes.items():
             if note["page_id"]:
+                continue
+            if self.reference_only:
+                self.event("local-only", fid, "Unmapped local note retained; Notion is the source")
                 continue
             self.check_time()
             try:
@@ -336,7 +342,7 @@ class CloudBridge:
         pid = note["page_id"]
         remote = self.get(pid, nested=nested)
         row = self.state["notes"].get(fid)
-        if nested or remote.get("incomplete") or (row and row.get("mode") == "reference") or "notion_sync_mode: reference\n" in note["head"]:
+        if self.reference_only or remote.get("database_folder") or nested or remote.get("incomplete") or (row and row.get("mode") == "reference") or "notion_sync_mode: reference\n" in note["head"]:
             return self.sync_reference(fid, note, remote, row)
         try:
             check_content(notion_comparison(remote["body"]))
@@ -410,7 +416,7 @@ class CloudBridge:
 
     def import_note(self, pid, occupied, *, nested=False):
         remote = self.get(pid, nested=nested)
-        reference = nested or remote.get("incomplete", False)
+        reference = self.reference_only or bool(remote.get("database_folder")) or nested or remote.get("incomplete", False)
         if not reference:
             try:
                 body = self.links.to_local(remote["body"])

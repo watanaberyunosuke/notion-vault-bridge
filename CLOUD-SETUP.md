@@ -137,3 +137,9 @@ Remote title changes are tracked without renaming local filenames. Local filenam
 - [Dropbox OAuth and refresh tokens](https://docs.dropboxapi.com/dropbox-api/docs/oauth)
 - [Notion webhook verification](https://developers.notion.com/reference/webhooks)
 - [Neon on the Vercel Marketplace](https://vercel.com/marketplace/neon)
+
+## Database reference imports
+
+Set `INCLUDE_DATABASES=true` to discover entries in databases linked directly from the chosen parent page. Each database becomes a vault folder. Database entries import as reference notes. Set `NOTION_REFERENCE_ONLY=true` to keep the whole sync pair sourced from Notion. Unmapped local notes are retained, and edits to imported reference notes are preserved as conflicts. Database properties and relations remain available through the source links.
+
+For another independent pair, deploy the same code to another Vercel project with its own `NOTION_PARENT_ID`, `DROPBOX_VAULT_PATH`, administrator secret and production origin. The Postgres state key includes the parent ID and vault path, so pairs can share the database. Each project has its own daily cron. Register webhooks for each project when event-triggered updates are required.

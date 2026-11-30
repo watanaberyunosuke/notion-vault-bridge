@@ -6,6 +6,7 @@ import os
 from urllib.parse import urlsplit, parse_qs
 
 from bridge import BridgeError, Notion
+from cloud.databases import DatabaseNotion
 from cloud.engine import CloudBridge
 from cloud.storage import Dropbox, store_from_env
 
@@ -32,8 +33,10 @@ def run_pending(store, dry_run=False):
             os.environ["DROPBOX_APP_SECRET"], os.environ["DROPBOX_REFRESH_TOKEN"],
             os.environ["DROPBOX_ACCOUNT_ID"], os.environ.get("DROPBOX_NAMESPACE_ID"))
         # Leave time for an in-flight API call and response at the request deadline.
-        bridge = CloudBridge(dbx, Notion(os.environ["NOTION_TOKEN"]), store,
-            os.environ["NOTION_PARENT_ID"], state, enabled=enabled, budget=80)
+        notion_type = DatabaseNotion if os.environ.get("INCLUDE_DATABASES") == "true" else Notion
+        bridge = CloudBridge(dbx, notion_type(os.environ["NOTION_TOKEN"]), store,
+            os.environ["NOTION_PARENT_ID"], state, enabled=enabled, budget=80,
+            reference_only=os.environ.get("NOTION_REFERENCE_ONLY") == "true")
         events = bridge.run()
         state["last_events"] = events
         if bridge.complete and enabled:
